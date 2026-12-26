@@ -1,0 +1,48 @@
+name: Build APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['**.zip', .github/workflows/build.yml]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Find and unzip the project
+        run: |
+          ZIP=$(git -c core.quotePath=false ls-files | grep -i 'glassmaps[^/]*\.zip$' | while read -r f; do
+            echo "$(git log -1 --format=%ct -- "$f") $f"
+          done | sort -rn | head -n 1 | cut -d' ' -f2-)
+          if [ -z "$ZIP" ]; then
+            echo "::error::No glassmaps zip in the repository. Upload glassmaps.zip. Files found:"
+            git ls-files
+            exit 1
+          fi
+          echo "Using $ZIP"
+          unzip -q "$ZIP" -d project
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build the APK
+        run: |
+          set -o pipefail
+          gradle -p project assembleDebug 2>&1 | tee build.log
+      - name: SHOW ERROR
+        if: failure()
+        run: |
+          grep -A25 'What went wrong' build.log || tail -n 40 build.log
+          grep -E '^e:|error:' build.log || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GlassMaps-apk
+          path: project/app/build/outputs/apk/debug/app-debug.apk
+
